@@ -1,0 +1,1946 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>sim: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/petenewcomb/psg-go/internal/sim/biasedbool.go (100.0%)</option>
+				
+				<option value="file1">github.com/petenewcomb/psg-go/internal/sim/estimate.go (88.2%)</option>
+				
+				<option value="file2">github.com/petenewcomb/psg-go/internal/sim/plan.go (85.9%)</option>
+				
+				<option value="file3">github.com/petenewcomb/psg-go/internal/sim/results.go (100.0%)</option>
+				
+				<option value="file4">github.com/petenewcomb/psg-go/internal/sim/run.go (83.8%)</option>
+				
+				<option value="file5">github.com/petenewcomb/psg-go/internal/sim/task.go (37.1%)</option>
+				
+				<option value="file6">github.com/petenewcomb/psg-go/internal/state/inflight.go (90.0%)</option>
+				
+				<option value="file7">github.com/petenewcomb/psg-go/job.go (75.0%)</option>
+				
+				<option value="file8">github.com/petenewcomb/psg-go/pool.go (70.7%)</option>
+				
+				<option value="file9">github.com/petenewcomb/psg-go/scatter.go (100.0%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package sim
+
+import (
+        "pgregory.net/rapid"
+)
+
+// BiasedBool returns a rapid generator for boolean values biased towards true with probability p.
+func BiasedBool(p float64) *rapid.Generator[bool] <span class="cov8" title="1">{
+        notOne := func(v float64) bool </span><span class="cov8" title="1">{ return v != 1 }</span>
+        <span class="cov8" title="1">return rapid.Custom(func(t *rapid.T) bool </span><span class="cov8" title="1">{
+                return rapid.Float64Range(0, 1).Filter(notOne).Draw(t, "p") &lt; p || p == 1.0
+        }</span>)
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package sim
+
+import (
+        "cmp"
+        "slices"
+        "time"
+
+        "github.com/addrummond/heap"
+        "github.com/gammazero/deque"
+        "github.com/stretchr/testify/require"
+        "pgregory.net/rapid"
+)
+
+type JobConfig struct {
+        MinJitter time.Duration
+        MedJitter time.Duration
+        MaxJitter time.Duration
+        Debug     bool
+}
+
+func EstimateJob(t *rapid.T, plan *Plan, trialCount int, config *JobConfig) map[*Plan]*ResultRange <span class="cov8" title="1">{
+        chk := require.New(t)
+        estimateMap := make(map[*Plan]*ResultRange)
+
+        var estimateSubjobs func(tasks []*Task)
+        runTrials := func(plan *Plan) </span><span class="cov8" title="1">{
+                estimateMapLenOrigin := len(estimateMap)
+                estimateSubjobs(plan.RootTasks)
+                rr := &amp;ResultRange{}
+                durations := make([]time.Duration, trialCount)
+                for tr := range trialCount </span><span class="cov8" title="1">{
+                        r := estimateJob(t, plan, config, estimateMap, 0, "")
+                        durations[tr] = r.OverallDuration
+                        if tr == 0 </span><span class="cov8" title="1">{
+                                rr.MinMaxConcurrencyByPool = slices.Clone(r.MaxConcurrencyByPool)
+                                rr.MaxMaxConcurrencyByPool = slices.Clone(r.MaxConcurrencyByPool)
+                                rr.MinOverallDuration = r.OverallDuration
+                                rr.MaxOverallDuration = r.OverallDuration
+                        }</span> else<span class="cov8" title="1"> {
+                                for i := range len(r.MaxConcurrencyByPool) </span><span class="cov8" title="1">{
+                                        rr.MinMaxConcurrencyByPool[i] = min(rr.MinMaxConcurrencyByPool[i], r.MaxConcurrencyByPool[i])
+                                        rr.MaxMaxConcurrencyByPool[i] = max(rr.MaxMaxConcurrencyByPool[i], r.MaxConcurrencyByPool[i])
+                                }</span>
+                                <span class="cov8" title="1">rr.MinOverallDuration = min(rr.MinOverallDuration, r.OverallDuration)
+                                rr.MaxOverallDuration = max(rr.MaxOverallDuration, r.OverallDuration)</span>
+                        }
+                }
+                <span class="cov8" title="1">slices.Sort(durations)
+                rr.MedOverallDuration = durations[len(durations)/2]
+                estimateMap[plan] = rr
+                chk.Equal(1+plan.SubplanCount, len(estimateMap)-estimateMapLenOrigin)</span>
+        }
+
+        <span class="cov8" title="1">estimateSubjobs = func(tasks []*Task) </span><span class="cov8" title="1">{
+                for _, task := range tasks </span><span class="cov8" title="1">{
+                        for _, subjob := range task.Subjobs </span><span class="cov8" title="1">{
+                                runTrials(subjob)
+                        }</span>
+                        <span class="cov8" title="1">estimateSubjobs(task.Children)</span>
+                }
+        }
+
+        <span class="cov8" title="1">runTrials(plan)
+        return estimateMap</span>
+}
+
+func estimateJob(
+        t *rapid.T,
+        plan *Plan,
+        config *JobConfig,
+        subjobEstimates map[*Plan]*ResultRange,
+        simTimeOrigin time.Duration,
+        indent string,
+) *Result <span class="cov8" title="1">{
+        simTime := simTimeOrigin
+        chk := require.New(t)
+
+        var eventHeap heap.Heap[taskEvent, heap.Min]
+
+        if config.MinJitter &lt; 0 </span><span class="cov0" title="0">{
+                panic("MinJitter may not be less than zero")</span>
+        }
+        <span class="cov8" title="1">if config.MedJitter &lt; config.MinJitter </span><span class="cov0" title="0">{
+                panic("MedJitter may not be less than MinJitter")</span>
+        }
+        <span class="cov8" title="1">if config.MaxJitter &lt; config.MedJitter </span><span class="cov0" title="0">{
+                panic("MaxJitter may not be less than MedJitter")</span>
+        }
+
+        <span class="cov8" title="1">jitter := func() time.Duration </span><span class="cov8" title="1">{
+                return time.Duration(biasedInt64(
+                        int64(config.MinJitter), int64(config.MedJitter), int64(config.MaxJitter),
+                ).Draw(t, "jitterNoise"))
+        }</span>
+
+        <span class="cov8" title="1">poolCount := len(plan.Config.ConcurrencyLimits)
+        waitersByPool := make([][]func(), poolCount)
+        concurrencyByPool := make([]int, poolCount)
+        maxConcurrencyByPool := make([]int64, poolCount)
+
+        var startTask func(task *Task)
+        var scatterTask func(task *Task, then func())
+        scatterTask = func(task *Task, then func()) </span><span class="cov8" title="1">{
+                pool := task.Pool
+                concurrency := &amp;concurrencyByPool[pool]
+                if *concurrency &lt; plan.Config.ConcurrencyLimits[pool] </span><span class="cov8" title="1">{
+                        *concurrency++
+                        maxConcurrencyByPool[pool] = max(maxConcurrencyByPool[pool], int64(*concurrency))
+                        if config.Debug </span><span class="cov0" title="0">{
+                                t.Logf("%v%s %v launching on pool %d (concurrency now %d)", simTime, indent, task, pool, *concurrency)
+                        }</span>
+                        <span class="cov8" title="1">startTask(task)
+                        then()</span>
+                } else<span class="cov8" title="1"> {
+                        waiters := &amp;waitersByPool[pool]
+                        if config.Debug </span><span class="cov0" title="0">{
+                                t.Logf("%v%s %v blocked on pool %d along with %d others", simTime, indent, task, task.Pool, len(*waiters))
+                        }</span>
+                        <span class="cov8" title="1">*waiters = append(*waiters, func() </span><span class="cov8" title="1">{
+                                scatterTask(task, then)
+                        }</span>)
+                }
+        }
+
+        <span class="cov8" title="1">var scatterRootTask func(i int)
+        scatterRootTask = func(i int) </span><span class="cov8" title="1">{
+                scatterNext := func() </span><span class="cov8" title="1">{
+                        next := i + 1
+                        if next &lt; len(plan.RootTasks) </span><span class="cov8" title="1">{
+                                scatterRootTask(next)
+                        }</span>
+                }
+                <span class="cov8" title="1">scatterTask(plan.RootTasks[i], scatterNext)</span>
+        }
+
+        <span class="cov8" title="1">var endTask func(task *Task)
+        startTask = func(task *Task) </span><span class="cov8" title="1">{
+                endTime := simTime + jitter()
+                if config.Debug </span><span class="cov0" title="0">{
+                        t.Logf("%v%s starting %v at %v", simTime, indent, task, endTime)
+                }</span>
+                <span class="cov8" title="1">endTime += task.SelfTimes[0]
+                for step, subjobPlan := range task.Subjobs </span><span class="cov8" title="1">{
+                        if config.Debug </span><span class="cov0" title="0">{
+                                t.Logf("%v%s estimating %v subjob %d of %d", simTime, indent, task, step+1, len(task.Subjobs))
+                        }</span>
+                        <span class="cov8" title="1">e := subjobEstimates[subjobPlan]
+                        endTime += time.Duration(biasedInt64(
+                                int64(e.MinOverallDuration), int64(e.MedOverallDuration), int64(e.MaxOverallDuration),
+                        ).Draw(t, "subjobDuration"))
+                        endTime += task.SelfTimes[step+1]</span>
+                }
+                <span class="cov8" title="1">heap.PushOrderable(&amp;eventHeap, taskEvent{
+                        Time: endTime,
+                        Func: func() </span><span class="cov8" title="1">{
+                                endTask(task)
+                        }</span>,
+                })
+                <span class="cov8" title="1">if config.Debug </span><span class="cov0" title="0">{
+                        t.Logf("%v%s scheduled %v end at %v", simTime, indent, task, endTime)
+                }</span>
+        }
+
+        <span class="cov8" title="1">var activeGatherThreadCount int
+        var gatherQueue deque.Deque[*Task]
+        var postGather func(task *Task)
+        endTask = func(task *Task) </span><span class="cov8" title="1">{
+                pool := task.Pool
+                concurrency := &amp;concurrencyByPool[pool]
+                *concurrency--
+                if config.Debug </span><span class="cov0" title="0">{
+                        t.Logf("%v%s %v released pool %d", simTime, indent, task, pool)
+                }</span>
+                <span class="cov8" title="1">waiters := &amp;waitersByPool[pool]
+                if len(*waiters) &gt; 0 </span><span class="cov8" title="1">{
+                        wi := rapid.IntRange(0, len(*waiters)-1).Draw(t, "waiter")
+                        waiter := (*waiters)[wi]
+                        *waiters = slices.Delete(*waiters, wi, wi+1)
+                        waiter()
+                }</span>
+                <span class="cov8" title="1">chk.GreaterOrEqual(simTime, task.PathDurationAtTaskEnd)
+                postGather(task)</span>
+        }
+
+        <span class="cov8" title="1">var startGather func(task *Task)
+        postGather = func(task *Task) </span><span class="cov8" title="1">{
+                if activeGatherThreadCount &lt; plan.Config.MaxGatherThreadCount </span><span class="cov8" title="1">{
+                        activeGatherThreadCount++
+                        startGather(task)
+                }</span> else<span class="cov8" title="1"> {
+                        if config.Debug </span><span class="cov0" title="0">{
+                                t.Logf("%v%s queuing %v gather (already %d active gather threads)", simTime, indent, task, activeGatherThreadCount)
+                        }</span>
+                        <span class="cov8" title="1">gatherQueue.PushBack(task)</span>
+                }
+        }
+
+        <span class="cov8" title="1">var advanceGather func(task *Task, step int)
+        startGather = func(task *Task) </span><span class="cov8" title="1">{
+                advanceGather(task, 0)
+        }</span>
+
+        <span class="cov8" title="1">var endGather func(task *Task)
+        advanceGather = func(task *Task, step int) </span><span class="cov8" title="1">{
+                endTime := simTime + jitter()
+                if config.Debug &amp;&amp; step == 0 </span><span class="cov0" title="0">{
+                        t.Logf("%v%s starting %v gather at %v", simTime, indent, task, endTime)
+                }</span>
+                <span class="cov8" title="1">endTime += task.GatherTimes[step]
+
+                if step &lt; len(task.Children) </span><span class="cov8" title="1">{
+                        heap.PushOrderable(&amp;eventHeap, taskEvent{
+                                Time: endTime,
+                                Func: func() </span><span class="cov8" title="1">{
+                                        scatterTask(task.Children[step], func() </span><span class="cov8" title="1">{
+                                                advanceGather(task, step+1)
+                                        }</span>)
+                                },
+                        })
+                } else<span class="cov8" title="1"> {
+                        heap.PushOrderable(&amp;eventHeap, taskEvent{
+                                Time: endTime,
+                                Func: func() </span><span class="cov8" title="1">{
+                                        endGather(task)
+                                }</span>,
+                        })
+                }
+        }
+
+        <span class="cov8" title="1">stoppedGatherThreads := 0
+        endGather = func(task *Task) </span><span class="cov8" title="1">{
+                // Gather complete, start next if needed
+                if task.ReturnErrorFromGather </span><span class="cov0" title="0">{
+                        // Do not start next gather nor decrement activeGatherThreadCount
+                        if config.Debug </span><span class="cov0" title="0">{
+                                t.Logf("%v%s %v gather returns error, stopping", simTime, indent, task)
+                        }</span>
+                        <span class="cov0" title="0">stoppedGatherThreads++</span>
+                } else<span class="cov8" title="1"> {
+                        if config.Debug </span><span class="cov0" title="0">{
+                                t.Logf("%v%s %v gather complete", simTime, indent, task)
+                        }</span>
+                        <span class="cov8" title="1">if gatherQueue.Len() == 0 </span><span class="cov8" title="1">{
+                                activeGatherThreadCount--
+                                chk.GreaterOrEqual(activeGatherThreadCount, 0)
+                        }</span> else<span class="cov8" title="1"> {
+                                startGather(gatherQueue.PopFront())
+                        }</span>
+                }
+        }
+
+        <span class="cov8" title="1">scatterRootTask(0)
+        var concurrentEvents []taskEvent
+        for stoppedGatherThreads &lt; plan.Config.MaxGatherThreadCount </span><span class="cov8" title="1">{
+                event, ok := heap.PopOrderable(&amp;eventHeap)
+                if !ok </span><span class="cov8" title="1">{
+                        break</span>
+                }
+                <span class="cov8" title="1">concurrentEvents = concurrentEvents[:0]
+                for </span><span class="cov8" title="1">{
+                        concurrentEvents = append(concurrentEvents, event)
+                        event, ok = heap.Peek(&amp;eventHeap)
+                        if !ok || event.Time != concurrentEvents[0].Time </span><span class="cov8" title="1">{
+                                break</span>
+                        }
+                        <span class="cov8" title="1">_, _ = heap.PopOrderable(&amp;eventHeap)</span>
+                }
+                <span class="cov8" title="1">if config.Debug &amp;&amp; len(concurrentEvents) &gt; 1 </span><span class="cov0" title="0">{
+                        t.Logf("%v%s have %d concurrent events", simTime, indent, len(concurrentEvents))
+                }</span>
+                <span class="cov8" title="1">if len(concurrentEvents) &gt; 1 </span><span class="cov8" title="1">{
+                        concurrentEvents = rapid.Permutation(concurrentEvents).Draw(t, "concurrentEvents")
+                }</span>
+                <span class="cov8" title="1">for _, event := range concurrentEvents </span><span class="cov8" title="1">{
+                        simTime = event.Time
+                        event.Func()
+                }</span>
+        }
+
+        <span class="cov8" title="1">if config.Debug </span><span class="cov0" title="0">{
+                for pool, waiters := range waitersByPool </span><span class="cov0" title="0">{
+                        t.Logf("%d waiters remain in pool %d", len(waiters), pool)
+                }</span>
+                <span class="cov0" title="0">t.Logf("%d gathers in queue", gatherQueue.Len())</span>
+        }
+
+        <span class="cov8" title="1">result := &amp;Result{
+                MaxConcurrencyByPool: maxConcurrencyByPool,
+                OverallDuration:      simTime - simTimeOrigin,
+        }
+
+        chk.GreaterOrEqual(result.OverallDuration, plan.MaxPathDuration)
+
+        if config.Debug </span><span class="cov0" title="0">{
+                t.Logf("%v %v estimate done: %v", simTime, plan, *result)
+        }</span>
+
+        <span class="cov8" title="1">return result</span>
+}
+
+type taskEvent struct {
+        Time time.Duration
+        Func func()
+}
+
+func (a *taskEvent) Cmp(b *taskEvent) int <span class="cov8" title="1">{
+        return cmp.Compare(a.Time, b.Time)
+}</span>
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package sim
+
+import (
+        "fmt"
+        "slices"
+        "time"
+
+        "github.com/stretchr/testify/require"
+        "pgregory.net/rapid"
+)
+
+type Plan struct {
+        ID              int
+        SubplanCount    int
+        Config          PlanConfig
+        PathCount       int
+        TaskCount       int
+        SubjobTaskCount int
+        MaxPathDuration time.Duration
+        RootTasks       []*Task
+}
+
+type PlanConfig struct {
+        ConcurrencyLimits                  []int
+        MaxGatherThreadCount               int
+        SubjobProbability                  float64
+        MaxSubjobCount                     int
+        MaxSubjobDepth                     int
+        MaxPathCount                       int
+        MaxPathLength                      int
+        MinNewIntermediateChildProbability float64
+        MaxNewIntermediateChildProbability float64
+        MinTaskDuration                    time.Duration
+        MedTaskDuration                    time.Duration
+        MaxTaskDuration                    time.Duration
+        TaskErrorProbability               float64
+        MinGatherDuration                  time.Duration
+        MedGatherDuration                  time.Duration
+        MaxGatherDuration                  time.Duration
+        GatherErrorProbability             float64
+        OverallDurationBudget              time.Duration
+}
+
+var DefaultPlanConfig = PlanConfig{
+        ConcurrencyLimits:                  []int{1},
+        MaxGatherThreadCount:               1,
+        SubjobProbability:                  0.1,
+        MaxSubjobCount:                     2,
+        MaxSubjobDepth:                     3,
+        MaxPathCount:                       100,
+        MaxPathLength:                      10,
+        MinNewIntermediateChildProbability: 0,
+        MaxNewIntermediateChildProbability: 0.1,
+        MinTaskDuration:                    10 * time.Microsecond,
+        MedTaskDuration:                    10_000 * time.Microsecond,
+        MaxTaskDuration:                    200_000 * time.Microsecond,
+        TaskErrorProbability:               0.0,
+        MinGatherDuration:                  10 * time.Microsecond,
+        MedGatherDuration:                  100 * time.Microsecond,
+        MaxGatherDuration:                  1000 * time.Microsecond,
+        GatherErrorProbability:             0.0,
+        OverallDurationBudget:              500 * time.Millisecond,
+}
+
+var nextIDs idCounters
+
+func NewPlanConfig(t *rapid.T) *PlanConfig <span class="cov8" title="1">{
+        config := &amp;PlanConfig{}
+        *config = DefaultPlanConfig
+        config.ConcurrencyLimits = rapid.SliceOfN(
+                rapid.Custom(func(t *rapid.T) int </span><span class="cov8" title="1">{
+                        mpc := 10 // max pool concurrency
+                        // bias toward pool size of 2
+                        return 2 + rapid.IntRange(-1, mpc-2).Draw(t, "concurrencyLimit")
+                }</span>), 1, 3).Draw(t, "concurrencyLimits")
+        //config.MaxGatherThreadCount = rapid.IntRange(1, 3).Draw(t, "maxGatherThreadCount")
+        <span class="cov8" title="1">return config</span>
+}
+
+// NewPlan creates a hierarchy of simulated tasks for testing.
+func NewPlan(t *rapid.T, config *PlanConfig) *Plan <span class="cov8" title="1">{
+        plan := newPlan(t, config, &amp;nextIDs, 0)
+        t.Logf("NewPlan: %#v", plan)
+        return plan
+}</span>
+
+func newPlan(t *rapid.T, config *PlanConfig, nextIDs *idCounters, depth int) *Plan <span class="cov8" title="1">{
+        plan := &amp;Plan{
+                ID:     nextIDs.Plan,
+                Config: *config,
+        }
+        //t.Logf("NewPlanConfig: %+v", plan.Config)
+        nextIDs.Plan++
+        nextIDsOrigin := *nextIDs
+
+        config = &amp;plan.Config // use copy from here on out
+
+        chk := require.New(t)
+
+        var minConcurrencyLimit int
+        chk.Greater(len(config.ConcurrencyLimits), 0)
+        for i, limit := range config.ConcurrencyLimits </span><span class="cov8" title="1">{
+                chk.Greater(limit, 0)
+                if i == 0 || limit &lt; minConcurrencyLimit </span><span class="cov8" title="1">{
+                        minConcurrencyLimit = limit
+                }</span>
+        }
+
+        <span class="cov8" title="1">chk.Greater(config.MedTaskDuration, time.Duration(0))
+        chk.LessOrEqual(config.MinTaskDuration, config.MedTaskDuration)
+        chk.LessOrEqual(config.MedTaskDuration, config.MaxTaskDuration)
+
+        chk.Greater(config.MedGatherDuration, time.Duration(0))
+        chk.LessOrEqual(config.MinGatherDuration, config.MedGatherDuration)
+        chk.LessOrEqual(config.MedGatherDuration, config.MaxGatherDuration)
+
+        minStepDuration := config.MinTaskDuration + config.MinGatherDuration
+        medStepDuration := config.MedTaskDuration + config.MedGatherDuration
+        maxStepDuration := config.MaxTaskDuration + config.MaxGatherDuration
+
+        maxPathLength := int64(config.MaxPathLength)
+        chk.Greater(maxPathLength, int64(0))
+        if minStepDuration &gt; 0 </span><span class="cov8" title="1">{
+                maxPathLength = min(int64(config.OverallDurationBudget/minStepDuration), maxPathLength)
+        }</span>
+
+        <span class="cov8" title="1">medPathLength := int64(1)
+        if medStepDuration &gt; 0 </span><span class="cov8" title="1">{
+                medPathLength = min(int64(config.OverallDurationBudget/medStepDuration), maxPathLength)
+        }</span>
+        <span class="cov8" title="1">medPathDuration := time.Duration(medPathLength) * medStepDuration
+
+        budgetedPaths := int64(minConcurrencyLimit)
+        if medPathDuration &gt; 0 </span><span class="cov8" title="1">{
+                budgetedPaths = max(1, min(
+                        int64(config.OverallDurationBudget)*int64(minConcurrencyLimit)/int64(medPathDuration),
+                        int64(config.MaxPathCount),
+                ))
+        }</span>
+        <span class="cov8" title="1">plan.PathCount = int(biasedInt64(1, max(1, budgetedPaths/2), budgetedPaths).Draw(t, "pathCount"))
+
+        newIntermediateChildProbability := rapid.Float64Range(
+                config.MinNewIntermediateChildProbability, config.MaxNewIntermediateChildProbability,
+        ).Draw(t, "newIntermediateChildProbability")
+        createNewIntermediateChild := func() bool </span><span class="cov8" title="1">{
+                return BiasedBool(newIntermediateChildProbability).Draw(t, "createNewIntermediateChild")
+        }</span>
+
+        <span class="cov8" title="1">newTask := func(plan *Plan, parent *Task, pathDurationBudget time.Duration) *Task </span><span class="cov8" title="1">{
+                task := &amp;Task{
+                        ID:                    nextIDs.Task,
+                        Pool:                  rapid.IntRange(0, len(config.ConcurrencyLimits)-1).Draw(t, "poolIndex"),
+                        Parent:                parent,
+                        ReturnErrorFromTask:   BiasedBool(config.TaskErrorProbability).Draw(t, "returnErrorFromTask"),
+                        ReturnErrorFromGather: BiasedBool(config.GatherErrorProbability).Draw(t, "returnErrorFromGather"),
+                }
+                nextIDs.Task++
+                parent.Children = append(parent.Children, task)
+
+                totalSelfTime := min(
+                        time.Duration(biasedInt64(
+                                int64(config.MinTaskDuration),
+                                int64(config.MedTaskDuration),
+                                int64(config.MaxTaskDuration),
+                        ).Draw(t, "totalSelfTime")),
+                        pathDurationBudget,
+                )
+
+                task.PathDurationAtTaskEnd = parent.PathDurationAtTaskEnd + totalSelfTime
+
+                totalGatherTime := min(
+                        time.Duration(biasedInt64(
+                                int64(config.MinGatherDuration),
+                                int64(config.MedGatherDuration),
+                                int64(config.MaxGatherDuration),
+                        ).Draw(t, "totalGatherTime")),
+                        pathDurationBudget-totalSelfTime,
+                )
+
+                // Maybe add subjobs
+                if config.MaxSubjobDepth &gt; 0 </span><span class="cov8" title="1">{
+                        subjobDurationBudget := pathDurationBudget - totalSelfTime - totalGatherTime
+                        for subjobDurationBudget &gt;= medStepDuration &amp;&amp;
+                                BiasedBool(config.SubjobProbability).Draw(t, "addSubjob") </span><span class="cov8" title="1">{
+                                subjobConfig := plan.Config
+                                subjobConfig.MaxSubjobDepth--
+                                subjobConfig.OverallDurationBudget = time.Duration(
+                                        biasedInt64(
+                                                int64(medStepDuration), int64(max(medStepDuration, subjobDurationBudget/2)), int64(subjobDurationBudget),
+                                        ).Draw(t, "subjobDurationBudget"),
+                                )
+                                subjobPlan := newPlan(t, &amp;subjobConfig, nextIDs, depth+1)
+                                task.Subjobs = append(task.Subjobs, subjobPlan)
+                                subjobDurationBudget -= subjobPlan.MaxPathDuration
+                                plan.SubjobTaskCount += subjobPlan.TaskCount + subjobPlan.SubjobTaskCount
+                        }</span>
+                }
+
+                // Interleave self time and subjobs
+                <span class="cov8" title="1">task.SelfTimes = make([]time.Duration, len(task.Subjobs)+1)
+                for i := range len(task.SelfTimes) - 1 </span><span class="cov8" title="1">{
+                        st := time.Duration(
+                                biasedInt64(
+                                        0,
+                                        int64(totalSelfTime)/int64(len(task.SelfTimes)-i),
+                                        int64(totalSelfTime),
+                                ).Draw(t, "selfTimeChunk"),
+                        )
+                        task.SelfTimes[i] = st
+                        totalSelfTime -= st
+                }</span>
+                <span class="cov8" title="1">task.SelfTimes[len(task.SelfTimes)-1] = totalSelfTime
+
+                // GatherTimes will be interleaved with Children later, after Children
+                // has been populated. For now, just record the total gather time.
+                task.GatherTimes = []time.Duration{totalGatherTime}
+
+                return task</span>
+        }
+
+        <span class="cov8" title="1">var addPath func(parent *Task, maxSteps int, pathDurationBudget time.Duration) time.Duration
+        addPath = func(parent *Task, maxSteps int, pathDurationBudget time.Duration) time.Duration </span><span class="cov8" title="1">{
+                if maxSteps &lt;= 0 || pathDurationBudget &lt;= 0 </span><span class="cov8" title="1">{
+                        return parent.PathDurationAtTaskEnd + parent.GatherDuration()
+                }</span>
+                <span class="cov8" title="1">var child *Task
+                if len(parent.Children) == 0 || pathDurationBudget &lt;= medStepDuration || createNewIntermediateChild() </span><span class="cov8" title="1">{
+                        child = newTask(plan, parent, pathDurationBudget)
+                }</span> else<span class="cov8" title="1"> {
+                        // Avoid rapid.SampledFrom because it will print the long-form (%#v)
+                        // representation of the task in the log.
+                        child = parent.Children[rapid.IntRange(0, len(parent.Children)-1).Draw(t, "child")]
+                }</span>
+                <span class="cov8" title="1">return addPath(child, maxSteps-1, pathDurationBudget-child.TaskDuration())</span>
+        }
+
+        <span class="cov8" title="1">var rootTask Task
+        for range plan.PathCount </span><span class="cov8" title="1">{
+                // Decide on a duration (length) for this particular path
+                pathDurationBudget := time.Duration(biasedInt64(
+                        int64(medStepDuration),
+                        int64(min(maxStepDuration, config.OverallDurationBudget)),
+                        int64(max(maxStepDuration, config.OverallDurationBudget)),
+                ).Draw(t, "pathDurationBudget"))
+
+                pathDuration := addPath(&amp;rootTask, config.MaxPathLength, pathDurationBudget)
+
+                plan.MaxPathDuration = max(plan.MaxPathDuration, pathDuration)
+        }</span>
+
+        <span class="cov8" title="1">var populateChildGatherTimes func(parent *Task)
+        populateChildGatherTimes = func(parent *Task) </span><span class="cov8" title="1">{
+                for _, child := range parent.Children </span><span class="cov8" title="1">{
+                        totalGatherTime := child.GatherTimes[0]
+                        child.GatherTimes = slices.Grow(child.GatherTimes[:0], len(child.Children)+1)[:len(child.Children)+1]
+                        for i := range len(child.Children) </span><span class="cov8" title="1">{
+                                gt := time.Duration(
+                                        biasedInt64(
+                                                0,
+                                                int64(totalGatherTime)/int64(len(child.GatherTimes)-i),
+                                                int64(totalGatherTime),
+                                        ).Draw(t, "gatherTimeChunk"),
+                                )
+                                child.GatherTimes[i] = gt
+                                totalGatherTime -= gt
+                        }</span>
+                        <span class="cov8" title="1">child.GatherTimes[len(child.GatherTimes)-1] = totalGatherTime
+                        populateChildGatherTimes(child)</span>
+                }
+        }
+        <span class="cov8" title="1">populateChildGatherTimes(&amp;rootTask)
+
+        // Create a root GatherTimes slice of the appropriate length so that
+        // recalculateChildPathDurations doesn't get tripped up.
+        rootTask.GatherTimes = make([]time.Duration, len(rootTask.Children)+1)
+
+        // Recalculate accurate path durations now that the gather times have been
+        // interleaved with the children.
+        var recalculateChildPathDurations func(parent *Task)
+        plan.MaxPathDuration = 0
+        recalculateChildPathDurations = func(parent *Task) </span><span class="cov8" title="1">{
+                if len(parent.Children) == 0 </span><span class="cov8" title="1">{
+                        plan.MaxPathDuration = max(plan.MaxPathDuration, parent.PathDurationAtTaskEnd+parent.GatherDuration())
+                        return
+                }</span>
+                <span class="cov8" title="1">var parentGatherDuration time.Duration
+                for i, child := range parent.Children </span><span class="cov8" title="1">{
+                        parentGatherDuration += parent.GatherTimes[i]
+                        child.PathDurationAtTaskEnd = parent.PathDurationAtTaskEnd + parentGatherDuration + child.TaskDuration()
+                        recalculateChildPathDurations(child)
+                }</span>
+        }
+        <span class="cov8" title="1">recalculateChildPathDurations(&amp;rootTask)
+
+        t.Logf("%v: nextIDs: %#v  nextIDsOrigin: %#v  subjobTaskCount: %d", plan, nextIDs, nextIDsOrigin, plan.SubjobTaskCount)
+        plan.TaskCount = nextIDs.Task - nextIDsOrigin.Task - plan.SubjobTaskCount
+        plan.SubplanCount = nextIDs.Plan - nextIDsOrigin.Plan
+        plan.RootTasks = rootTask.Children
+
+        return plan</span>
+}
+
+type idCounters struct {
+        Plan int
+        Task int
+}
+
+func biasedInt64(minVal, medVal, maxVal int64) *rapid.Generator[int64] <span class="cov8" title="1">{
+        if medVal &lt; minVal || maxVal &lt; medVal </span><span class="cov0" title="0">{
+                panic("invalid biasedInt64 parameters")</span>
+        }
+        <span class="cov8" title="1">return rapid.Custom(func(t *rapid.T) int64 </span><span class="cov8" title="1">{
+                return medVal + rapid.Int64Range(minVal-medVal, maxVal-medVal).Draw(t, "biasedInt64")
+        }</span>)
+}
+
+func (p *Plan) AppendSubplans(s []*Plan) []*Plan <span class="cov0" title="0">{
+        for _, t := range p.RootTasks </span><span class="cov0" title="0">{
+                s = p.appendTaskSubplans(s, t)
+        }</span>
+        <span class="cov0" title="0">return s</span>
+}
+
+func (p *Plan) appendTaskSubplans(s []*Plan, t *Task) []*Plan <span class="cov0" title="0">{
+        for _, sp := range t.Subjobs </span><span class="cov0" title="0">{
+                s = append(s, sp)
+                s = sp.AppendSubplans(s)
+        }</span>
+        <span class="cov0" title="0">for _, t := range t.Children </span><span class="cov0" title="0">{
+                s = p.appendTaskSubplans(s, t)
+        }</span>
+        <span class="cov0" title="0">return s</span>
+}
+
+// Format implements fmt.Formatter for pretty-printing a plan.
+func (p *Plan) Format(f fmt.State, verb rune) <span class="cov0" title="0">{
+        if verb != 'v' </span><span class="cov0" title="0">{
+                panic("unsupported verb")</span>
+        }
+        <span class="cov0" title="0">if f.Flag('#') </span><span class="cov0" title="0">{
+                p.formatInternal(f, "  ")
+        }</span> else<span class="cov0" title="0"> {
+                _, _ = fmt.Fprintf(f, "Plan#%d", p.ID)
+        }</span>
+}
+
+func (p *Plan) formatInternal(f fmt.State, indent string) <span class="cov0" title="0">{
+        _, _ = fmt.Fprintf(f, "Plan#%d: pathCount=%d taskCount=%d maxPathDuration=%v config=%+v", p.ID, p.PathCount, p.TaskCount, p.MaxPathDuration, p.Config)
+        for _, child := range p.RootTasks </span><span class="cov0" title="0">{
+                _, _ = fmt.Fprintf(f, "\n%s", indent)
+                child.formatInternal(f, indent+"  ")
+        }</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package sim
+
+import (
+        "slices"
+        "time"
+
+        "github.com/stretchr/testify/require"
+)
+
+type Result struct {
+        MaxConcurrencyByPool []int64
+        OverallDuration      time.Duration
+}
+
+type ResultRange struct {
+        MinMaxConcurrencyByPool []int64
+        MaxMaxConcurrencyByPool []int64
+        MinOverallDuration      time.Duration
+        MedOverallDuration      time.Duration
+        MaxOverallDuration      time.Duration
+}
+
+func (rr *ResultRange) MergeResult(t require.TestingT, r *Result) <span class="cov8" title="1">{
+        chk := require.New(t)
+        chk.NotNil(rr)
+        chk.NotNil(r)
+        if len(rr.MinMaxConcurrencyByPool) == 0 &amp;&amp; len(rr.MaxMaxConcurrencyByPool) == 0 </span><span class="cov8" title="1">{
+                rr.MinMaxConcurrencyByPool = slices.Clone(r.MaxConcurrencyByPool)
+                rr.MaxMaxConcurrencyByPool = slices.Clone(r.MaxConcurrencyByPool)
+                rr.MinOverallDuration = r.OverallDuration
+                rr.MaxOverallDuration = r.OverallDuration
+        }</span> else<span class="cov8" title="1"> {
+                chk.Equal(len(rr.MinMaxConcurrencyByPool), len(r.MaxConcurrencyByPool))
+                chk.Equal(len(rr.MaxMaxConcurrencyByPool), len(r.MaxConcurrencyByPool))
+                for i := range len(r.MaxConcurrencyByPool) </span><span class="cov8" title="1">{
+                        rr.MinMaxConcurrencyByPool[i] = min(rr.MinMaxConcurrencyByPool[i], r.MaxConcurrencyByPool[i])
+                        rr.MaxMaxConcurrencyByPool[i] = max(rr.MaxMaxConcurrencyByPool[i], r.MaxConcurrencyByPool[i])
+                }</span>
+                <span class="cov8" title="1">rr.MinOverallDuration = min(rr.MinOverallDuration, r.OverallDuration)
+                rr.MaxOverallDuration = max(rr.MaxOverallDuration, r.OverallDuration)</span>
+        }
+}
+
+func (rr *ResultRange) MergeRange(t require.TestingT, r *ResultRange) <span class="cov8" title="1">{
+        chk := require.New(t)
+        chk.Equal(len(r.MinMaxConcurrencyByPool), len(r.MaxMaxConcurrencyByPool))
+        if len(rr.MinMaxConcurrencyByPool) == 0 &amp;&amp; len(rr.MaxMaxConcurrencyByPool) == 0 </span><span class="cov8" title="1">{
+                rr.MinMaxConcurrencyByPool = slices.Clone(r.MinMaxConcurrencyByPool)
+                rr.MaxMaxConcurrencyByPool = slices.Clone(r.MaxMaxConcurrencyByPool)
+                rr.MinOverallDuration = r.MinOverallDuration
+                rr.MaxOverallDuration = r.MaxOverallDuration
+        }</span> else<span class="cov8" title="1"> {
+                chk.Equal(len(rr.MinMaxConcurrencyByPool), len(r.MinMaxConcurrencyByPool))
+                chk.Equal(len(rr.MaxMaxConcurrencyByPool), len(r.MaxMaxConcurrencyByPool))
+                for i := range len(r.MinMaxConcurrencyByPool) </span><span class="cov8" title="1">{
+                        rr.MinMaxConcurrencyByPool[i] = min(rr.MinMaxConcurrencyByPool[i], r.MinMaxConcurrencyByPool[i])
+                        rr.MaxMaxConcurrencyByPool[i] = max(rr.MaxMaxConcurrencyByPool[i], r.MaxMaxConcurrencyByPool[i])
+                }</span>
+                <span class="cov8" title="1">rr.MinOverallDuration = min(rr.MinOverallDuration, r.MinOverallDuration)
+                rr.MaxOverallDuration = max(rr.MaxOverallDuration, r.MaxOverallDuration)</span>
+        }
+}
+
+func MergeResultMap(t require.TestingT, dst map[*Plan]*ResultRange, src map[*Plan]*Result) <span class="cov8" title="1">{
+        for p, sr := range src </span><span class="cov8" title="1">{
+                drr := dst[p]
+                if drr == nil </span><span class="cov8" title="1">{
+                        drr = &amp;ResultRange{}
+                        dst[p] = drr
+                }</span>
+                <span class="cov8" title="1">drr.MergeResult(t, sr)</span>
+        }
+}
+
+func MergeResultRangeMap(t require.TestingT, dst, src map[*Plan]*ResultRange) <span class="cov8" title="1">{
+        for p, srr := range src </span><span class="cov8" title="1">{
+                drr := dst[p]
+                if drr == nil </span><span class="cov8" title="1">{
+                        drr = &amp;ResultRange{}
+                        dst[p] = drr
+                }</span>
+                <span class="cov8" title="1">drr.MergeRange(t, srr)</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package sim
+
+import (
+        "context"
+        "fmt"
+        "math"
+        "sync"
+        "sync/atomic"
+        "time"
+
+        "github.com/petenewcomb/psg-go"
+        "github.com/stretchr/testify/require"
+)
+
+func Run(t require.TestingT, ctx context.Context, plan *Plan, debug bool) (map[*Plan]*Result, error) <span class="cov8" title="1">{
+        pools := make([]*psg.Pool, len(plan.Config.ConcurrencyLimits))
+        for i, limit := range plan.Config.ConcurrencyLimits </span><span class="cov8" title="1">{
+                pools[i] = psg.NewPool(limit)
+        }</span>
+        <span class="cov8" title="1">c := &amp;controller{
+                Plan:                 plan,
+                Pools:                pools,
+                ConcurrencyByPool:    make([]atomic.Int64, len(pools)),
+                MaxConcurrencyByPool: make([]atomicMinMaxInt64, len(pools)),
+                ResultMap:            make(map[*Plan]*Result),
+                Debug:                debug,
+        }
+        c.MinScatterDelay.Store(math.MaxInt64)
+        c.MinGatherDelay.Store(math.MaxInt64)
+        return c.Run(t, ctx)</span>
+}
+
+type controller struct {
+        Plan                 *Plan
+        Pools                []*psg.Pool
+        ConcurrencyByPool    []atomic.Int64
+        MaxConcurrencyByPool []atomicMinMaxInt64
+        GatheredCount        atomic.Int64
+        ResultMapMutex       sync.Mutex
+        ResultMap            map[*Plan]*Result
+        StartTime            time.Time
+        MinScatterDelay      atomicMinMaxInt64
+        MinGatherDelay       atomicMinMaxInt64
+        Debug                bool
+}
+
+func (c *controller) Run(t require.TestingT, ctx context.Context) (map[*Plan]*Result, error) <span class="cov8" title="1">{
+        c.StartTime = time.Now()
+        c.debugf("%v starting %v", time.Since(c.StartTime), c.Plan)
+
+        job := psg.NewJob(ctx, c.Pools...)
+        defer job.CancelAndWait()
+
+        for _, task := range c.Plan.RootTasks </span><span class="cov8" title="1">{
+                c.scatterTask(t, ctx, task)
+        }</span>
+
+        <span class="cov8" title="1">chk := require.New(t)
+        err := job.CloseAndGatherAll(ctx)
+        overallDuration := time.Since(c.StartTime)
+        if ge, ok := err.(expectedGatherError); ok </span><span class="cov0" title="0">{
+                chk.True(ge.task.ReturnErrorFromGather)
+        }</span> else<span class="cov8" title="1"> {
+                chk.NoError(err)
+        }</span>
+        <span class="cov8" title="1">gatheredCount := c.GatheredCount.Load()
+        chk.Equal(int64(c.Plan.TaskCount), gatheredCount)
+
+        maxConcurrencyByPool := make([]int64, len(c.MaxConcurrencyByPool))
+        for i := range len(maxConcurrencyByPool) </span><span class="cov8" title="1">{
+                maxConcurrencyByPool[i] = c.MaxConcurrencyByPool[i].Load()
+        }</span>
+
+        <span class="cov8" title="1">c.addResultMap(t, map[*Plan]*Result{
+                c.Plan: {
+                        MaxConcurrencyByPool: maxConcurrencyByPool,
+                        OverallDuration:      overallDuration,
+                },
+        })
+        c.debugf("%v ended %v with min delays scatter=%v gather=%v", overallDuration, c.Plan,
+                time.Duration(c.MinScatterDelay.Load()), time.Duration(c.MinGatherDelay.Load()))
+        return c.ResultMap, nil</span>
+}
+
+func (c *controller) addResultMap(t require.TestingT, rm map[*Plan]*Result) <span class="cov8" title="1">{
+        chk := require.New(t)
+        c.ResultMapMutex.Lock()
+        defer c.ResultMapMutex.Unlock()
+        for p, r := range rm </span><span class="cov8" title="1">{
+                chk.Nil(c.ResultMap[p])
+                c.ResultMap[p] = r
+        }</span>
+}
+
+func (c *controller) scatterTask(t require.TestingT, ctx context.Context, task *Task) <span class="cov8" title="1">{
+        err := psg.Scatter(
+                ctx,
+                c.Pools[task.Pool],
+                c.newTaskFunc(task, &amp;c.ConcurrencyByPool[task.Pool]),
+                c.newGatherFunc(t, task),
+        )
+        chk := require.New(t)
+        if ge, ok := err.(expectedGatherError); ok </span><span class="cov0" title="0">{
+                chk.True(ge.task.ReturnErrorFromGather)
+        }</span> else<span class="cov8" title="1"> {
+                chk.NoError(err)
+        }</span>
+}
+
+type localT struct {
+        calls []func(require.TestingT)
+}
+
+func (lt *localT) Errorf(format string, args ...any) <span class="cov0" title="0">{
+        lt.calls = append(lt.calls, func(t require.TestingT) </span><span class="cov0" title="0">{
+                t.Errorf(format, args...)
+        }</span>)
+}
+
+func (lt *localT) FailNow() <span class="cov0" title="0">{
+        lt.calls = append(lt.calls, func(t require.TestingT) </span><span class="cov0" title="0">{
+                t.FailNow()
+        }</span>)
+        <span class="cov0" title="0">panic(lt)</span>
+}
+
+func (lt *localT) DrainTo(t require.TestingT) <span class="cov0" title="0">{
+        for _, call := range lt.calls </span><span class="cov0" title="0">{
+                call(t)
+        }</span>
+}
+
+func (lt *localT) Error() string <span class="cov0" title="0">{
+        return "localT passthrough error"
+}</span>
+
+func (c *controller) newTaskFunc(task *Task, concurrency *atomic.Int64) psg.TaskFunc[*taskResult] <span class="cov8" title="1">{
+        lt := &amp;localT{}
+        scatterTime := time.Now()
+        return func(ctx context.Context) (res *taskResult, err error) </span><span class="cov8" title="1">{
+                c.MinScatterDelay.UpdateMin(int64(time.Since(scatterTime)))
+
+                defer func() </span><span class="cov8" title="1">{
+                        if r := recover(); r != nil </span><span class="cov0" title="0">{
+                                if lt, ok := r.(*localT); ok </span><span class="cov0" title="0">{
+                                        err = lt
+                                }</span> else<span class="cov0" title="0"> {
+                                        panic(r)</span>
+                                }
+                        }
+                }()
+
+                <span class="cov8" title="1">chk := require.New(lt)
+
+                res = &amp;taskResult{
+                        Task:               task,
+                        ConcurrencyAtStart: concurrency.Add(1),
+                }
+                c.debugf("%v starting %v on pool %d, concurrency now %d", time.Since(c.StartTime), task, task.Pool, res.ConcurrencyAtStart)
+                chk.Greater(res.ConcurrencyAtStart, int64(0))
+                defer func() </span><span class="cov8" title="1">{
+                        res.ConcurrencyAfter = concurrency.Add(-1)
+                        elapsedTime := time.Since(c.StartTime)
+                        c.debugf("%v ended %v on pool %d, concurrency now %d", elapsedTime, task, task.Pool, res.ConcurrencyAfter)
+                        chk.GreaterOrEqual(elapsedTime, task.PathDurationAtTaskEnd)
+                        res.TaskEndTime = time.Now()
+                }</span>()
+                <span class="cov8" title="1">for i, d := range task.SelfTimes </span><span class="cov8" title="1">{
+                        if i &gt; 0 </span><span class="cov8" title="1">{
+                                subjobPlan := task.Subjobs[i-1]
+                                resultMap, err := Run(lt, ctx, subjobPlan, c.Debug)
+                                chk.NoError(err)
+                                c.addResultMap(lt, resultMap)
+                        }</span>
+                        <span class="cov8" title="1">select </span>{
+                        case &lt;-time.After(d):<span class="cov8" title="1"></span>
+                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                                return res, ctx.Err()</span>
+                        }
+                }
+                <span class="cov8" title="1">if task.ReturnErrorFromTask </span><span class="cov8" title="1">{
+                        return res, fmt.Errorf("%v error", task)
+                }</span> else<span class="cov8" title="1"> {
+                        return res, nil
+                }</span>
+        }
+}
+
+func (c *controller) newGatherFunc(t require.TestingT, task *Task) psg.GatherFunc[*taskResult] <span class="cov8" title="1">{
+        chk := require.New(t)
+        return func(ctx context.Context, res *taskResult, err error) error </span><span class="cov8" title="1">{
+                c.MinGatherDelay.UpdateMin(int64(time.Since(res.TaskEndTime)))
+
+                if lt, ok := err.(*localT); ok </span><span class="cov0" title="0">{
+                        lt.DrainTo(t)
+                }</span> else<span class="cov8" title="1"> if task.ReturnErrorFromTask </span><span class="cov8" title="1">{
+                        chk.Error(err)
+                }</span> else<span class="cov8" title="1"> {
+                        chk.NoError(err)
+                }</span>
+
+                <span class="cov8" title="1">pool := task.Pool
+                gatheredCount := c.GatheredCount.Add(1)
+
+                c.debugf("%v gathering %v, gathered count now %d", time.Since(c.StartTime), task, gatheredCount)
+
+                chk.LessOrEqual(gatheredCount, int64(c.Plan.TaskCount))
+                chk.Greater(res.ConcurrencyAtStart, int64(0))
+                chk.LessOrEqual(res.ConcurrencyAtStart, int64(c.Plan.Config.ConcurrencyLimits[pool]))
+                chk.GreaterOrEqual(res.ConcurrencyAfter, int64(0))
+                chk.Less(res.ConcurrencyAfter, int64(c.Plan.Config.ConcurrencyLimits[pool]))
+
+                c.MaxConcurrencyByPool[pool].UpdateMax(res.ConcurrencyAtStart)
+
+                for i, d := range task.GatherTimes </span><span class="cov8" title="1">{
+                        if i &gt; 0 </span><span class="cov8" title="1">{
+                                child := task.Children[i-1]
+                                c.scatterTask(t, ctx, child)
+                        }</span>
+                        <span class="cov8" title="1">select </span>{
+                        case &lt;-time.After(d):<span class="cov8" title="1"></span>
+                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                                return ctx.Err()</span>
+                        }
+                }
+
+                <span class="cov8" title="1">if task.ReturnErrorFromGather </span><span class="cov0" title="0">{
+                        return expectedGatherError{task}
+                }</span> else<span class="cov8" title="1"> {
+                        return nil
+                }</span>
+        }
+}
+
+func (c *controller) debugf(format string, args ...interface{}) <span class="cov8" title="1">{
+        if c.Debug </span><span class="cov0" title="0">{
+                fmt.Printf(format+"\n", args...)
+        }</span>
+}
+
+// Result represents the result of executing a simulated task.
+type taskResult struct {
+        Task               *Task
+        ConcurrencyAtStart int64
+        ConcurrencyAfter   int64
+        TaskEndTime        time.Time
+}
+
+type expectedGatherError struct {
+        task *Task
+}
+
+func (e expectedGatherError) Error() string <span class="cov0" title="0">{
+        return fmt.Sprintf("%v gather error", e.task)
+}</span>
+
+type atomicMinMaxInt64 struct {
+        value atomic.Int64
+}
+
+func (mm *atomicMinMaxInt64) Store(x int64) <span class="cov8" title="1">{
+        mm.value.Store(x)
+}</span>
+
+func (mm *atomicMinMaxInt64) Load() int64 <span class="cov8" title="1">{
+        return mm.value.Load()
+}</span>
+
+func (mm *atomicMinMaxInt64) UpdateMax(x int64) <span class="cov8" title="1">{
+        mm.update(x, func(a, b int64) bool </span><span class="cov8" title="1">{
+                return a &gt; b
+        }</span>)
+}
+
+func (mm *atomicMinMaxInt64) UpdateMin(x int64) <span class="cov8" title="1">{
+        mm.update(x, func(a, b int64) bool </span><span class="cov8" title="1">{
+                return a &gt; b
+        }</span>)
+}
+
+func (mm *atomicMinMaxInt64) update(x int64, t func(a, b int64) bool) <span class="cov8" title="1">{
+        for </span><span class="cov8" title="1">{
+                old := mm.value.Load()
+                if !t(x, old) </span><span class="cov8" title="1">{
+                        break</span>
+                }
+                <span class="cov8" title="1">if mm.value.CompareAndSwap(old, x) </span><span class="cov8" title="1">{
+                        break</span>
+                }
+        }
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package sim
+
+import (
+        "fmt"
+        "time"
+)
+
+// Task represents a simulated task and its gathering
+type Task struct {
+        ID                    int
+        Pool                  int
+        Parent                *Task
+        SelfTimes             []time.Duration // one more entry than Subjobs
+        Subjobs               []*Plan
+        GatherTimes           []time.Duration // one more entry than Children
+        Children              []*Task
+        ReturnErrorFromTask   bool
+        ReturnErrorFromGather bool
+        PathDurationAtTaskEnd time.Duration
+}
+
+func (t *Task) ParentGatherDuration() time.Duration <span class="cov0" title="0">{
+        if t.Parent == nil </span><span class="cov0" title="0">{
+                return 0
+        }</span>
+        <span class="cov0" title="0">var d time.Duration
+        for i, gt := range t.Parent.GatherTimes </span><span class="cov0" title="0">{
+                if t.Parent.Children[i] == t </span><span class="cov0" title="0">{
+                        break</span>
+                }
+                <span class="cov0" title="0">d += gt</span>
+        }
+        <span class="cov0" title="0">return d</span>
+}
+
+func (t *Task) TaskDuration() time.Duration <span class="cov8" title="1">{
+        var d time.Duration
+        for _, st := range t.SelfTimes </span><span class="cov8" title="1">{
+                d += st
+        }</span>
+        <span class="cov8" title="1">for _, sj := range t.Subjobs </span><span class="cov8" title="1">{
+                d += sj.MaxPathDuration
+        }</span>
+        <span class="cov8" title="1">return d</span>
+}
+
+func (t *Task) GatherDuration() time.Duration <span class="cov8" title="1">{
+        var d time.Duration
+        for _, gt := range t.GatherTimes </span><span class="cov8" title="1">{
+                d += gt
+        }</span>
+        <span class="cov8" title="1">return d</span>
+}
+
+// Format implements fmt.Formatter for pretty-printing a task hierarchy.
+func (t *Task) Format(f fmt.State, verb rune) <span class="cov8" title="1">{
+        if verb != 'v' </span><span class="cov0" title="0">{
+                panic("unsupported verb")</span>
+        }
+        <span class="cov8" title="1">if f.Flag('#') </span><span class="cov0" title="0">{
+                t.formatInternal(f, "")
+        }</span> else<span class="cov8" title="1"> {
+                _, _ = fmt.Fprintf(f, "Task#%d", t.ID)
+        }</span>
+}
+
+func (t *Task) formatInternal(f fmt.State, indent string) <span class="cov0" title="0">{
+        _, _ = fmt.Fprintf(f, "Task#%d: pool=%d minTaskEnd=%v", t.ID, t.Pool, t.PathDurationAtTaskEnd)
+        t.formatSteps(f, indent+"  ")
+}</span>
+
+func (t *Task) formatSteps(f fmt.State, indent string) <span class="cov0" title="0">{
+        if len(t.SelfTimes) &gt; 0 </span><span class="cov0" title="0">{
+                for i, subjob := range t.Subjobs </span><span class="cov0" title="0">{
+                        _, _ = fmt.Fprintf(f, "\n%s%v self time\n%s", indent, t.SelfTimes[i], indent)
+                        subjob.formatInternal(f, indent+"  ")
+                }</span>
+                <span class="cov0" title="0">_, _ = fmt.Fprintf(f, "\n%s%v self time", indent, t.SelfTimes[len(t.SelfTimes)-1])</span>
+        }
+        <span class="cov0" title="0">if len(t.GatherTimes) &gt; 0 </span><span class="cov0" title="0">{
+                for i, child := range t.Children </span><span class="cov0" title="0">{
+                        _, _ = fmt.Fprintf(f, "\n%s%v gather self time\n%s", indent, t.GatherTimes[i], indent)
+                        child.formatInternal(f, indent+"  ")
+                }</span>
+                <span class="cov0" title="0">_, _ = fmt.Fprintf(f, "\n%s%v gather self time", indent, t.GatherTimes[len(t.GatherTimes)-1])</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file6" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package state
+
+import (
+        "sync/atomic"
+)
+
+type InFlightCounter struct {
+        v atomic.Int64
+}
+
+func (c *InFlightCounter) Increment() <span class="cov8" title="1">{
+        c.v.Add(1)
+}</span>
+
+func (c *InFlightCounter) IncrementIfUnder(limit int) bool <span class="cov8" title="1">{
+        // Tentatively increment the counter and check against limit. If over limit,
+        // remove the tentative increment and try again if we notice that another
+        // goroutine has made room between the increment and decrement.
+        for c.v.Add(1) &gt; int64(limit) </span><span class="cov8" title="1">{
+                // Back out tentative increment and re-check.
+                if c.v.Add(-1) &gt;= int64(limit) </span><span class="cov8" title="1">{
+                        // Still at or over limit.
+                        return false
+                }</span>
+        }
+        // Incremented counter is within limit.
+        <span class="cov8" title="1">return true</span>
+}
+
+func (c *InFlightCounter) Decrement() bool <span class="cov8" title="1">{
+        newValue := c.v.Add(-1)
+        if newValue &lt; 0 </span><span class="cov0" title="0">{
+                panic("there were no tasks in flight")</span>
+        }
+        <span class="cov8" title="1">return newValue == 0</span>
+}
+
+func (c *InFlightCounter) GreaterThanZero() bool <span class="cov8" title="1">{
+        return c.v.Load() &gt; 0
+}</span>
+</pre>
+		
+		<pre class="file" id="file7" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package psg
+
+import (
+        "context"
+        "maps"
+        "slices"
+        "sync"
+        "sync/atomic"
+
+        "github.com/petenewcomb/psg-go/internal/state"
+)
+
+// Job represents a scatter-gather execution environment. It tracks tasks
+// launched with [Scatter] across a set of [Pool] instances and provides methods
+// for gathering their results. [Job.Cancel] and [Job.CancelAndWait] allow the
+// caller to terminate the environment early and ensure cleanup when the
+// environment is no longer needed.
+//
+// A Job must be created with [NewJob], see that function for caveats and
+// important details.
+type Job struct {
+        ctx           context.Context
+        cancelFunc    context.CancelFunc
+        pools         []*Pool
+        inFlight      state.InFlightCounter
+        gatherChannel chan boundGatherFunc
+        wg            sync.WaitGroup
+        closed        atomic.Bool
+        done          chan struct{}
+}
+
+type boundGatherFunc = func(ctx context.Context) error
+
+// NewJob creates an independent scatter-gather execution environment with the
+// specified context and set of pools. The context passed to NewJob is used as
+// the root of the context that will be passed to all task functions. (See
+// [TaskFunc] and [Job.Cancel] for more detail.)
+//
+// Pools may not be shared across jobs. NewJob panics if it detects such
+// sharing, but such detection is not guaranteed to work if the same pool is
+// passed to NewJob calls in different goroutines.
+//
+// Each call to NewJob should typically be followed by a deferred call to
+// [Job.CancelAndWait] to ensure that an early exit from the calling function
+// does not leave any outstanding goroutines.
+func NewJob(
+        ctx context.Context,
+        pools ...*Pool,
+) *Job <span class="cov8" title="1">{
+        ctx, cancelFunc := context.WithCancel(ctx)
+        j := &amp;Job{
+                cancelFunc:    cancelFunc,
+                pools:         slices.Clone(pools),
+                gatherChannel: make(chan boundGatherFunc),
+                done:          make(chan struct{}),
+        }
+        j.ctx = j.makeTaskContext(ctx)
+        for _, p := range j.pools </span><span class="cov8" title="1">{
+                if p.job != nil </span><span class="cov8" title="1">{
+                        panic("pool was already registered")</span>
+                }
+                <span class="cov8" title="1">p.job = j</span>
+        }
+        <span class="cov8" title="1">return j</span>
+}
+
+type taskContextMarkerType struct{}
+
+var taskContextMarkerKey any = taskContextMarkerType{}
+
+func (j *Job) makeTaskContext(ctx context.Context) context.Context <span class="cov8" title="1">{
+        return makeJobContext(ctx, j, taskContextMarkerKey)
+}</span>
+
+func (j *Job) isTaskContext(ctx context.Context) bool <span class="cov8" title="1">{
+        return isJobContext(ctx, j, taskContextMarkerKey)
+}</span>
+
+func makeJobContext[K any](ctx context.Context, j *Job, key K) context.Context <span class="cov8" title="1">{
+        // Accumulate the jobs to which the context belongs but avoid creating a
+        // collection unless it's needed.
+        var newValue any
+        switch oldValue := ctx.Value(key).(type) </span>{
+        case nil:<span class="cov8" title="1">
+                newValue = j</span>
+        case *Job:<span class="cov8" title="1">
+                if oldValue == j </span><span class="cov0" title="0">{
+                        return ctx
+                }</span>
+                <span class="cov8" title="1">newValue = map[*Job]struct{}{
+                        oldValue: {},
+                        j:        {},
+                }</span>
+        case map[*Job]struct{}:<span class="cov8" title="1">
+                if _, ok := oldValue[j]; ok </span><span class="cov0" title="0">{
+                        return ctx
+                }</span>
+                <span class="cov8" title="1">newValue := make(map[*Job]struct{}, len(oldValue)+1)
+                maps.Copy(newValue, oldValue)
+                newValue[j] = struct{}{}</span>
+        default:<span class="cov0" title="0">
+                panic("unexpected job context marker value type")</span>
+        }
+        <span class="cov8" title="1">return context.WithValue(ctx, key, newValue)</span>
+}
+
+func isJobContext[K any](ctx context.Context, j *Job, key K) bool <span class="cov8" title="1">{
+        switch v := ctx.Value(key).(type) </span>{
+        case nil:<span class="cov8" title="1">
+                return false</span>
+        case *Job:<span class="cov8" title="1">
+                return v == j</span>
+        case map[*Job]struct{}:<span class="cov8" title="1">
+                _, ok := v[j]
+                return ok</span>
+        default:<span class="cov0" title="0">
+                panic("unexpected job context marker value type")</span>
+        }
+}
+
+// Cancel terminates any in-flight tasks and forfeits any ungathered results.
+// Outstanding calls to [Scatter], [Job.GatherOne], [Job.TryGatherOne],
+// [Job.GatherAll], or [Job.TryGatherAll] using the job or any of its pools will
+// fail with [context.Canceled] or other error returned by a [GatherFunc].
+//
+// While Cancel always returns immediately, any running [TaskFunc] or
+// [GatherFunc] will delay termination of their independent goroutine or caller
+// until it returns. This method cancels the context passed to each [TaskFunc],
+// but not the context passed to each [GatherFunc]. Gather functions instead
+// receive the context passed to the calling [Scatter], [Job.GatherOne],
+// [Job.TryGatherOne], [Job.GatherAll], or [Job.TryGatherAll] function. If it is
+// desirable to transmit a cancelation signal to a running [GatherFunc], one
+// must also cancel any contexts being passed to those callers.
+//
+// Cancel is always thread-safe and calling it more than once has no additional
+// effect.
+func (j *Job) Cancel() <span class="cov8" title="1">{
+        j.cancelFunc()
+}</span>
+
+// CancelAndWait cancels like [Job.Cancel], but then blocks until any
+// outstanding task goroutines exit.
+func (j *Job) CancelAndWait() <span class="cov8" title="1">{
+        j.Cancel()
+        j.wg.Wait()
+}</span>
+
+// GatherOne processes at most a single result from a task previously launched
+// in one of the [Job]'s pools via [Scatter]. It will block until a completed
+// task is available or the context has been canceled. See [Job.TryGatherOne] for a
+// non-blocking alternative.
+//
+// Returns a boolean flag indicating whether a result was processed and an error
+// if one occurred:
+//
+//   - true, nil: a task completed and was successfully gathered
+//   - true, non-nil: a task completed but the gather function returned a
+//     non-nil error
+//   - false, nil: there were no tasks in flight
+//   - false, non-nil: the argument or job-internal context was canceled
+//
+// If all gather functions are thread-safe, then GatherOne is thread-safe and
+// may be called concurrently from multiple goroutines. Blocking and
+// non-blocking calls may also be mixed, as can calls to any of the other gather
+// methods.
+//
+// NOTE: If a task result is gathered, this method will call the task's
+// [GatherFunc] and wait until it returns.
+func (j *Job) GatherOne(ctx context.Context) (bool, error) <span class="cov8" title="1">{
+        return j.gatherOne(ctx, true)
+}</span>
+
+// TryGatherOne processes at most a single result from a task previously
+// launched in one of the [Job]'s pools via [Scatter]. Unlike [Job.GatherOne], it
+// will not block if a completed task is not immediately available.
+//
+// Return values are the same as GatherOne, except that false, nil means that
+// there were no tasks ready to gather.
+//
+// See GatherOne for additional details.
+func (j *Job) TryGatherOne(ctx context.Context) (bool, error) <span class="cov0" title="0">{
+        return j.gatherOne(ctx, false)
+}</span>
+
+func (j *Job) gatherOne(ctx context.Context, block bool) (bool, error) <span class="cov8" title="1">{
+        if block </span><span class="cov8" title="1">{
+                select </span>{
+                case gather := &lt;-j.gatherChannel:<span class="cov8" title="1">
+                        return true, j.executeGather(ctx, gather)</span>
+                case &lt;-ctx.Done():<span class="cov0" title="0">
+                        return false, ctx.Err()</span>
+                case &lt;-j.ctx.Done():<span class="cov8" title="1">
+                        return false, j.ctx.Err()</span>
+                case &lt;-j.done:<span class="cov8" title="1">
+                        return false, nil</span>
+                }
+        } else<span class="cov0" title="0"> {
+                // Identical to the blocking branch above except replaces &lt;-j.done with
+                // a default clause.
+                select </span>{
+                case gather := &lt;-j.gatherChannel:<span class="cov0" title="0">
+                        return true, j.executeGather(ctx, gather)</span>
+                case &lt;-ctx.Done():<span class="cov0" title="0">
+                        return false, ctx.Err()</span>
+                case &lt;-j.ctx.Done():<span class="cov0" title="0">
+                        return false, j.ctx.Err()</span>
+                case &lt;-j.done:<span class="cov0" title="0">
+                        return false, nil</span>
+                default:<span class="cov0" title="0">
+                        // There were no in-flight tasks ready to gather.
+                        return false, nil</span>
+                }
+        }
+}
+
+// GatherAll processes all results from previously scattered tasks, continuing
+// until there are no more in-flight tasks or an error occurs. It will block to
+// wait for in-flight tasks that are not yet complete.
+//
+// Returns nil unless the context is canceled or a task's [GatherFunc] returns a
+// non-nil error.
+//
+// If all gather functions are thread-safe, then GatherAll is thread-safe and
+// can be called concurrently from multiple goroutines. In this case they will
+// collectively process all results, with each call handling a subset. Blocking
+// and non-blocking calls may also be mixed, as can calls to any of the other
+// gather methods.
+//
+// NOTE: This method will serially call each gathered task's [GatherFunc] and
+// wait until it returns.
+func (j *Job) GatherAll(ctx context.Context) error <span class="cov8" title="1">{
+        return j.gatherAll(ctx, true)
+}</span>
+
+// TryGatherAll processes all results from completed tasks, continuing until
+// there are no more immediately available or an error occurs. Unlike
+// [Job.GatherAll], TryGatherAll will not block to wait for in-flight tasks to
+// complete.
+//
+// See GatherAll for information about return values and thread safety.
+//
+// NOTE: If completed tasks are available, this method must still call each
+// task's [GatherFunc] and wait until it finishes processing.
+func (j *Job) TryGatherAll(ctx context.Context) error <span class="cov0" title="0">{
+        return j.gatherAll(ctx, false)
+}</span>
+
+func (j *Job) gatherAll(ctx context.Context, block bool) error <span class="cov8" title="1">{
+        for </span><span class="cov8" title="1">{
+                ok, err := j.gatherOne(ctx, block)
+                if err != nil </span><span class="cov8" title="1">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">if !ok </span><span class="cov8" title="1">{
+                        return nil
+                }</span>
+        }
+}
+
+func (j *Job) executeGather(ctx context.Context, gather boundGatherFunc) error <span class="cov8" title="1">{
+        // Decrement the environment-wide in-flight counter only AFTER calling the
+        // gather function. This ensures that the in-flight count never drops to
+        // zero before the gather function has had a chance to scatter new tasks.
+        defer j.decrementInFlight()
+        return gather(ctx)
+}</span>
+
+func (j *Job) decrementInFlight() <span class="cov8" title="1">{
+        if j.inFlight.Decrement() </span><span class="cov8" title="1">{
+                if j.closed.Load() </span><span class="cov8" title="1">{
+                        // Check again now that we know the job is already closed, in case
+                        // the job was closed after the decrement AND another increment.
+                        if !j.inFlight.GreaterThanZero() </span><span class="cov8" title="1">{
+                                close(j.done)
+                        }</span>
+                }
+        }
+}
+
+// Wakes any goroutines that might be waiting on the gatherChannel.
+func (j *Job) wakeGatherers() <span class="cov0" title="0">{
+        for </span><span class="cov0" title="0">{
+                select </span>{
+                case j.gatherChannel &lt;- nil:<span class="cov0" title="0"></span>
+                default:<span class="cov0" title="0">
+                        // No more waiters
+                        return</span>
+                }
+        }
+}
+
+// Close must be called to signify that no more top-level tasks will be launched
+// and that [Job.GatherAll] should stop blocking to wait for more after the
+// results of all in-flight tasks have been gathered. See [Job.GatherAll] for
+// more detail.
+//
+// Close may be called from any goroutine and may safely be called more than
+// once.
+func (j *Job) Close() <span class="cov8" title="1">{
+        j.closed.Store(true)
+        if !j.inFlight.GreaterThanZero() </span><span class="cov0" title="0">{
+                close(j.done)
+        }</span>
+}
+
+// CloseAndGatherAll closes the job via [Job.Close] and then waits for and
+// gathers the results of all in-flight tasks via [Job.GatherAll].
+func (j *Job) CloseAndGatherAll(ctx context.Context) error <span class="cov8" title="1">{
+        j.Close()
+        return j.GatherAll(ctx)
+}</span>
+</pre>
+		
+		<pre class="file" id="file8" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package psg
+
+import (
+        "context"
+        "sync/atomic"
+
+        "github.com/petenewcomb/psg-go/internal/state"
+)
+
+// A Pool defines a virtual set of task execution slots and optionally places a
+// limit on its size. Use [Scatter] to launch tasks into a Pool. A Pool must be
+// bound to a [Job] before a task can be launched into it.
+//
+// The zero value of Pool is unbound and has a limit of zero. [NewPool]
+// provides a convenient way to create a new pool with a non-zero limit.
+type Pool struct {
+        limit    atomic.Int64
+        job      *Job
+        inFlight state.InFlightCounter
+}
+
+// Creates a new [Pool] with the given limit. See [Pool.SetLimit] for the range
+// of allowed values and their semantics.
+func NewPool(limit int) *Pool <span class="cov8" title="1">{
+        p := &amp;Pool{}
+        p.limit.Store(int64(limit))
+        return p
+}</span>
+
+// Sets the active concurrency limit for the pool. A negative value means no
+// limit (tasks will always be launched regardless of how many are currently
+// running). Zero means no new tasks will be launched (i.e., [Scatter] will block
+// indefinitely) until SetLimit is called with a non-zero value. SetLimit is
+// always thread-safe, even for a Pool in a single-threaded [Job].
+func (p *Pool) SetLimit(limit int) <span class="cov0" title="0">{
+        if p.limit.Swap(int64(limit)) == 0 &amp;&amp; limit != 0 </span><span class="cov0" title="0">{
+                j := p.job
+                if j != nil </span><span class="cov0" title="0">{
+                        j.wakeGatherers()
+                }</span>
+        }
+}
+
+func (p *Pool) launch(ctx context.Context, task boundTaskFunc, block bool) (bool, error) <span class="cov8" title="1">{
+
+        j := p.job
+        if j == nil </span><span class="cov8" title="1">{
+                panic("pool not bound to a job")</span>
+        }
+
+        <span class="cov8" title="1">if j.isTaskContext(ctx) </span><span class="cov8" title="1">{
+                // Don't launch if the provided context is a task context within the
+                // current job, since that may lead to deadlock.
+                panic("psg.Scatter called from within TaskFunc; move call to GatherFunc instead")</span>
+        }
+
+        // Don't launch if the provided context has been canceled.
+        <span class="cov8" title="1">if err := ctx.Err(); err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        // Don't launch if the job context has been canceled.
+        <span class="cov8" title="1">if err := j.ctx.Err(); err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        // Register the task with the job to make sure that any calls to gather will
+        // block until the task is completed.
+        <span class="cov8" title="1">j.inFlight.Increment()
+
+        // Bookkeeping: make sure that the job-scope count incremented above gets
+        // decremented unless the launch actually happens
+        launched := false
+        defer func() </span><span class="cov8" title="1">{
+                if !launched </span><span class="cov0" title="0">{
+                        j.decrementInFlight()
+                }</span>
+        }()
+
+        // Apply backpressure if launching a new task would exceed the pool's
+        // concurrency limit.
+        <span class="cov8" title="1">for !p.incrementInFlightIfUnderLimit() </span><span class="cov8" title="1">{
+                if !block </span><span class="cov0" title="0">{
+                        return false, nil
+                }</span>
+                // Gather a result to make room to launch the new task. As long as there
+                // wasn't an error, we don't care whether a task was actually gathered
+                // by this call. Either way, it's time to re-check the in-flight count
+                // for this pool.
+                <span class="cov8" title="1">if _, err := j.GatherOne(ctx); err != nil </span><span class="cov0" title="0">{
+                        return false, err
+                }</span>
+        }
+
+        // Launch the task in a new goroutine.
+        <span class="cov8" title="1">launched = true
+        j.wg.Add(1)
+        go func() </span><span class="cov8" title="1">{
+                defer j.wg.Done()
+                task(j.ctx)
+        }</span>()
+
+        <span class="cov8" title="1">return true, nil</span>
+}
+
+type boundTaskFunc func(ctx context.Context)
+
+func (p *Pool) incrementInFlightIfUnderLimit() bool <span class="cov8" title="1">{
+        limit := p.limit.Load()
+        switch </span>{
+        case limit &lt; 0:<span class="cov0" title="0">
+                p.inFlight.Increment()
+                return true</span>
+        case limit == 0:<span class="cov0" title="0">
+                return false</span>
+        default:<span class="cov8" title="1">
+                return p.inFlight.IncrementIfUnder(int(limit))</span>
+        }
+}
+
+func (p *Pool) postGather(gather boundGatherFunc) <span class="cov8" title="1">{
+        // Decrement the pool's in-flight count BEFORE waiting on the gather
+        // channel. This makes it safe for gatherFunc to call `Scatter` with this
+        // same `Pool` instance without deadlock, as there is guaranteed to be at
+        // least one slot available.
+        p.inFlight.Decrement()
+
+        j := p.job
+        select </span>{
+        case j.gatherChannel &lt;- gather:<span class="cov8" title="1"></span>
+        case &lt;-j.ctx.Done():<span class="cov8" title="1"></span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file9" style="display: none">// Copyright (c) Peter Newcomb. All rights reserved.
+// Licensed under the MIT License.
+
+package psg
+
+import (
+        "context"
+)
+
+// Scatter initiates asynchronous execution of the provided task function in a
+// new goroutine. After the task completes, the task's result and error will be
+// passed to the provided gather function within a subsequent call to Scatter or
+// any of the gathering methods of [Job] (i.e., [Job.GatherOne],
+// [Job.TryGatherOne], [Job.GatherAll], or [Job.TryGatherAll]).
+//
+// Scatter blocks to delay launch as needed to ensure compliance with the
+// concurrency limit for the given pool. This backpressure is applied by
+// gathering other tasks in the job until the a slot becomes available. The
+// context passed to Scatter may be used to cancel (e.g., with a timeout) both
+// gathering and launch, but only the context associated with the pool's job
+// will be passed to the task.
+//
+// WARNING: Scatter must not be called from within a TaskFunc launched the same
+// job as this may lead to deadlock when a concurrency limit is reached.
+// Instead, call Scatter from the associated GatherFunc after the TaskFunc
+// completes.
+//
+// Scatter will panic if the given pool is not yet associated with a job.
+// Scatter returns a non-nil error if the context is canceled or if a non-nil
+// error is returned by a gather function. If the returned error is non-nil, the
+// task function supplied to the call will not have been launched will therefore
+// also not result in a call to the supplied gather function.
+//
+// See [TaskFunc] and [GatherFunc] for important caveats and additional detail.
+func Scatter[T any](
+        ctx context.Context,
+        pool *Pool,
+        taskFunc TaskFunc[T],
+        gatherFunc GatherFunc[T],
+) error <span class="cov8" title="1">{
+        _, err := scatter(ctx, pool, taskFunc, gatherFunc, true)
+        return err
+}</span>
+
+// TryScatter attempts to initiate asynchronous execution of the provided task
+// function in a new goroutine like [Scatter]. Unlike Scatter, TryScatter will
+// return instead of blocking if the given pool is already at its concurrency
+// limit.
+//
+// Returns (true, nil) if the task was successfully launched, (false, nil) if
+// the pool was at its limit, and (false, non-nil) if the task could not be
+// launched for any other reason.
+//
+// See Scatter for more detail about how scattering works.
+func TryScatter[T any](
+        ctx context.Context,
+        pool *Pool,
+        taskFunc TaskFunc[T],
+        gatherFunc GatherFunc[T],
+) (bool, error) <span class="cov8" title="1">{
+        return scatter(ctx, pool, taskFunc, gatherFunc, false)
+}</span>
+
+func scatter[T any](
+        ctx context.Context,
+        pool *Pool,
+        taskFunc TaskFunc[T],
+        gatherFunc GatherFunc[T],
+        block bool,
+) (bool, error) <span class="cov8" title="1">{
+        if taskFunc == nil </span><span class="cov8" title="1">{
+                panic("task function must be non-nil")</span>
+        }
+        <span class="cov8" title="1">if gatherFunc == nil </span><span class="cov8" title="1">{
+                panic("gather function must be non-nil")</span>
+        }
+
+        // Bind the task and gather functions together into a top-level function for
+        // the new goroutine and hand it to the pool to launch.
+        <span class="cov8" title="1">return pool.launch(ctx, func(ctx context.Context) </span><span class="cov8" title="1">{
+                // Don't launch if the context has been canceled by the time the
+                // goroutine starts.
+                if ctx.Err() != nil </span><span class="cov8" title="1">{
+                        return
+                }</span>
+
+                // Actually execute the task function. Since this is the top-level
+                // function of a goroutine, if the task function panics the whole
+                // program will terminate. The user can avoid this behavior by
+                // recovering from the panic within the task function itself and then
+                // returning normally with whatever results they want to pass to the
+                // GatherFunc to represent the failure. We therefore do not defer
+                // posting a gather to the job's channel or otherwise attempt to
+                // maintain the integrity of the pool or overall job in case of task
+                // panics.
+                <span class="cov8" title="1">value, err := taskFunc(ctx)
+
+                // Build the gather function, binding the supplied gatherFunc to the
+                // result.
+                gather := func(ctx context.Context) error </span><span class="cov8" title="1">{
+                        return gatherFunc(ctx, value, err)
+                }</span>
+
+                // Post the gather to the gather channel.
+                <span class="cov8" title="1">pool.postGather(gather)</span>
+        }, block)
+}
+
+// A TaskFunc represents a task to be executed asynchronously within the context
+// of a [Pool]. It returns a result of type T and an error value. The provided
+// context should be respected for cancellation. Any other inputs to the task
+// are expected to be provided by specifying the TaskFunc as a [function
+// literal] that references and therefore captures local variables via [lexical
+// closure].
+//
+// Each TaskFunc is executed in a new goroutine spawned by the [Scatter]
+// function and must therefore be thread-safe. This includes access to any
+// captured variables.
+//
+// Also because they are executed in their own goroutines, if a TaskFunc panics,
+// the whole program will terminate as per [Handling panics] in The Go
+// Programming Language Specification. If you need to avoid this behavior,
+// recover from the panic within the task function itself and then return
+// whatever results you want to passed to the associated [GatherFunc] to
+// represent the failure.
+//
+// WARNING: If a TaskFunc needs to spawn new tasks, it must not call [Scatter]
+// directly as this would lead to deadlock when a concurrency limit is reached.
+// Instead, [Scatter] should be called from the associated [GatherFunc] after
+// the TaskFunc completes. [Scatter] attempts to recognize this situation and
+// panic, but this detection works only if the context passed to [Scatter] is
+// the one passed to the TaskFunc or is a subcontext thereof.
+//
+// A TaskFunc may however, create its own sub-[Job] within which to run
+// concurrent tasks. This serves a different use case: tasks created in such a
+// sub-job should complete or be canceled before the outer TaskFunc returns,
+// while tasks spawned from a GatherFunc on behalf of a TaskFunc necessarily
+// form a sequence (or pipeline). Both patterns can be used together as needed.
+//
+// [function literal]: https://go.dev/ref/spec#Function_literals
+// [lexical closure]: https://en.wikipedia.org/wiki/Closure_(computer_programming)
+// [Handling panics]: https://go.dev/ref/spec#Handling_panics
+type TaskFunc[T any] = func(context.Context) (T, error)
+
+// A GatherFunc is a function that processes the result of a completed
+// [TaskFunc]. It receives the result and error values from the [TaskFunc]
+// execution, allowing it to handle both successful and failed task executions.
+//
+// The GatherFunc is called when completed task results are processed by
+// [Scatter], [Job.GatherOne], [Job.TryGatherOne], [Job.GatherAll], or
+// [Job.TryGatherAll]. Execution of a GatherFunc will block processing of
+// subsequent task results, adding to backpressure. If such backpressure is
+// undesirable, consider launching expensive gathering logic in another
+// asynchronous task using [Scatter]. Unlike [TaskFunc], it is safe to call
+// [Scatter] from within a GatherFunc.
+//
+// If multiple goroutines may call [Scatter], [Job.GatherOne],
+// [Job.TryGatherOne], [Job.GatherAll], or [Job.TryGatherAll] concurrently, then
+// every GatherFunc used in the job must be thread-safe.
+type GatherFunc[T any] = func(context.Context, T, error) error
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
